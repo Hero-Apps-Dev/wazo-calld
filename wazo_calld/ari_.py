@@ -207,7 +207,14 @@ class ARIClientProxy(ari.client.Client):
         http_client = _build_ari_http_client(
             self._base_url, self._username, self._password, self._pool_size
         )
-        super().__init__(self._base_url, http_client)
+        try:
+            super().__init__(self._base_url, http_client)
+        except Exception:
+            # HNET-11406: a failed attempt (Asterisk down, ARI not ready) is
+            # retried every second; close this attempt's session instead of
+            # leaving it for garbage collection.
+            http_client.session.close()
+            raise
         missing_repositories = self.REQUIRED_REPOSITORIES.difference(self.repositories)
         if missing_repositories:
             logger.warning(
@@ -215,6 +222,7 @@ class ARIClientProxy(ari.client.Client):
                 ', '.join(sorted(missing_repositories)),
             )
             self.swagger.close()
+            http_client.session.close()
             return False
 
         channel_repository = self.repositories['channels']
